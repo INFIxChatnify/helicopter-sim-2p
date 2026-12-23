@@ -50,6 +50,9 @@ input{font-family:inherit}
 #lbMaps{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:210px;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;background:#081626;border-radius:12px;padding:6px}
 body.land #lbMaps{grid-template-columns:repeat(4,1fr);max-height:190px}
 #lbMaps button{background:#18324d;border:2px solid transparent;border-radius:10px;padding:9px 5px;min-height:42px;font-weight:800;font-size:12.5px;color:#fff;touch-action:pan-y}#lbMaps button.on{border-color:#ffc93c}
+#rjRow{display:flex;gap:6px}#rjRow #rjBtn{flex:1;background:#6a3fd0;font-size:15px}#rjRow #rjClear{flex:none;width:48px;background:#33475c}
+#rjMsg{background:#7a4a1e;border-radius:10px;padding:6px 10px;font-weight:800;font-size:13px;text-align:center}
+.spin{width:38px;height:38px;margin:4px auto 0;border-radius:50%;border:5px solid #ffffff2e;border-top-color:#ffd21f;animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
 .mcard.on{border-color:#ffc93c;box-shadow:0 0 0 2px #ffc93c55}
 .big{width:100%;padding:12px 6px;border-radius:14px;font-weight:900;font-size:17px;background:#19a866;color:#fff}
 .big:active,.sm:active{filter:brightness(.85)}
@@ -143,11 +146,14 @@ body.online .net{display:block}
   <div id="panel">
     <div class="seg" id="who"><button data-w="0">🔵 P1 เลือก</button><button data-w="1">🔴 P2 เลือก</button></div>
     <div class="seg" id="tabs"><button data-t="ac">🚁 เครื่อง</button><button data-t="pl">🧑‍✈️ นักบิน</button><button data-t="map">🗺️ แมพ</button><button data-t="act">🎯 โหมด</button></div>
+    <div class="hidden" id="rjMsg"></div>
     <div id="grid"></div>
+    <div class="hidden" id="rjRow"><button class="sm" id="rjBtn"></button><button class="sm" id="rjClear" aria-label="ล้างห้องเก่า">✕</button></div>
     <button class="big" id="b2p">▶ เล่น 2 คนจอเดียว</button>
     <div class="row"><button class="sm" id="b1p">🤖 1 คน + AI</button><button class="sm or" id="bMake">🌐 สร้างห้อง</button><button class="sm or" id="bJoin">🔑 ใส่รหัส</button></div>
   </div>
 </div>
+<div class="ov hidden" id="rjOv"><div class="box"><div class="spin"></div><h2>🔄 กำลังกลับเข้าห้อง</h2><div class="code" id="rjCode"></div><div class="sub">รอแป๊บนะ เดี๋ยวได้บินกับเพื่อนต่อ ไม่ต้องใส่รหัส</div><button class="sm re" id="rjCancel">ยกเลิก (กลับเมนู)</button></div></div>
 <div class="ov hidden" id="joinOv"><div class="box"><h2>🔑 เข้าห้องเพื่อน</h2><div class="sub">ใส่รหัสห้อง 4 ตัว · Room Code</div><input id="codeIn" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="err" id="joinErr"></div><button class="big" id="joinGo">✅ เข้าห้อง</button><button class="sm" id="joinBack">↩ กลับ</button></div></div>
 <div class="ov hidden" id="lobby"><div class="box"><div class="two"><div>
   <div class="sub"><span class="dot" id="netDot"></span>รหัสห้อง · Room Code</div><div class="code" id="lbCode">----</div>
@@ -1091,7 +1097,7 @@ function drawPanel(p, dt) {
 
 // ======================= NETWORK (Supabase Realtime Broadcast) =======================
 const SB_HOST = 'gnekmucmrbhgroogcask.supabase.co', SB_KEY = 'sb_publishable_rz5UJIdh7vr_IALCYRppHQ_Bpcrj27j';
-const NET = { ws: null, code: null, id: 'c' + Math.random().toString(36).slice(2, 10), isHost: false, joined: false, ref: 0, joinRef: null, hb: null, ros: [], status: 'off', retry: 0, want: false, wd: null, lastRx: 0, slot: 0, cb: null, helloT: null, lobT: null, sendA: 0, worldA: 0, joinAt: 0, started: false, sid: 0, dirty: false, inbox: [], rubber: 0, frames: 0 };
+const NET = { ws: null, code: null, id: 'c' + Math.random().toString(36).slice(2, 10), isHost: false, joined: false, ref: 0, joinRef: null, hb: null, ros: [], status: 'off', retry: 0, want: false, wd: null, lastRx: 0, slot: 0, cb: null, helloT: null, lobT: null, sendA: 0, worldA: 0, joinAt: 0, started: false, sid: 0, dirty: false, inbox: [], he: 0, hostId: '', away: [], seen: {}, rj: null, dup: false, tickAt: 0, hidAt: 0 };
 const CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no O/0/I/1/L
 function genCode() { let s = ''; for (let i = 0; i < 4; i++) s += CHARS[Math.floor(Math.random() * CHARS.length)]; return s; }
 const topic = () => 'realtime:heli2p-' + NET.code;
@@ -1100,52 +1106,95 @@ function netConnect(cb) {
   NET.want = true; try { if (NET.ws) { NET.ws.onclose = null; NET.ws.close(); } } catch (e) {} clearInterval(NET.hb); NET.joined = false; dot('wait'); let ws;
   try { ws = new WebSocket('wss://' + SB_HOST + '/realtime/v1/websocket?apikey=' + SB_KEY + '&vsn=1.0.0'); } catch (e) { dot('bad'); return; } NET.ws = ws;
   if (cb) NET.cb = cb;
-  ws.onopen = () => { NET.retry = 0; NET.lastRx = Date.now(); NET.hb = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++NET.ref) })); }, 15000); netJoin(); };
-  ws.onmessage = (ev) => { NET.lastRx = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (m.event === 'phx_reply' && m.ref === NET.joinRef) { if (m.payload && m.payload.status === 'ok') { NET.joined = true; dot('ok'); const c = NET.cb; NET.cb = null; if (c) c(); else rejoined(); } else { dot('bad'); setTimeout(() => { if (NET.want && !NET.joined) netJoin(); }, 1500); } return; } if (m.event === 'broadcast' && m.payload && m.payload.payload) NET.inbox.push([performance.now(), m.payload.payload]); if (document.hidden || G.state !== 'play') drain(); };
+  ws.onopen = () => { NET.retry = 0; NET.lastRx = Date.now(); NET.hb = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++NET.ref) })); }, 8000); netJoin(); };
+  ws.onmessage = (ev) => { NET.lastRx = Date.now(); let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (m.event === 'phx_reply' && m.ref === NET.joinRef) { if (m.payload && m.payload.status === 'ok') { NET.joined = true; dot('ok'); freshSeen(); const c = NET.cb; NET.cb = null; if (c) c(); else rejoined(); } else { dot('bad'); setTimeout(() => { if (NET.want && !NET.joined) netJoin(); }, 1500); } return; } if (m.event === 'broadcast' && m.payload && m.payload.payload) NET.inbox.push([performance.now(), m.payload.payload]); if (document.hidden || G.state !== 'play') drain(); };
   ws.onclose = () => { if (NET.ws !== ws) return; clearInterval(NET.hb); NET.joined = false; if (!NET.want) return; dot('bad'); NET.retry++; setTimeout(() => { if (NET.want && NET.ws === ws) netConnect(null); }, Math.min(4000, 600 * NET.retry)); };
   ws.onerror = () => {};
-  if (!NET.wd) NET.wd = setInterval(() => { if (!NET.want) return; const w = NET.ws; if (!w || w.readyState === 3) { netConnect(null); return; } if (w.readyState === 1 && Date.now() - NET.lastRx > 32000) { try { w.close(); } catch (e) {} return; } if (w.readyState === 1 && !NET.joined && Date.now() - NET.joinAt > 8000) netJoin(); }, 3000);
+  if (!NET.wd) NET.wd = setInterval(() => { if (!NET.want) return; const w = NET.ws; if (!w || w.readyState === 3) { netConnect(null); return; } if (w.readyState === 1 && Date.now() - NET.lastRx > 20000) { try { w.close(); } catch (e) {} return; } if (w.readyState === 1 && !NET.joined && Date.now() - NET.joinAt > 8000) netJoin(); }, 3000);
 }
 function netJoin() { const ws = NET.ws; if (!ws || ws.readyState !== 1) return; NET.joinRef = String(++NET.ref); NET.joinAt = Date.now(); ws.send(JSON.stringify({ topic: topic(), event: 'phx_join', payload: { config: { broadcast: { self: false, ack: false }, presence: { key: NET.id } } }, ref: NET.joinRef, join_ref: NET.joinRef })); }
 function netSend(m) { const ws = NET.ws; if (!ws || ws.readyState !== 1 || !NET.joined) return false; m.from = NET.id; ws.send(JSON.stringify({ topic: topic(), event: 'broadcast', payload: { type: 'broadcast', event: 'msg', payload: m }, ref: String(++NET.ref) })); return true; }
 function rejoined() { if (!NET.code) return; if (NET.isHost) { sendLobby(); if (NET.started) sendStart(); } else hello(); }
-const wake = () => { if (!NET.want || !NET.code) return; const w = NET.ws; if (!w || w.readyState > 1) netConnect(null); else if (NET.joined) rejoined(); };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); }); window.addEventListener('pageshow', wake); window.addEventListener('online', wake); window.addEventListener('pagehide', () => { if (NET.want && NET.code) netSend({ t: 'bye' }); });
-function netClose() { NET.want = false; clearInterval(NET.hb); clearInterval(NET.helloT); clearInterval(NET.lobT); try { if (NET.ws) { NET.ws.onclose = null; NET.ws.close(); } } catch (e) {} NET.ws = null; NET.joined = false; NET.code = null; NET.ros = []; NET.isHost = false; NET.started = false; NET.inbox = []; NET.sid = 0; }
+const freshSeen = () => { const n = Date.now(); for (const r of NET.ros) NET.seen[r.id] = n; NET.tickAt = n; };
+// back from a locked screen or a lost signal: the old socket is often dead while still looking open, so make a new one
+const wake = (force) => { if (NET.offline && G.state === 'menu') { NET.offline = false; startRejoin(); return; } if (!NET.want || !NET.code) return; const w = NET.ws; if (!w || w.readyState > 1 || (force && Date.now() - (NET.wakeAt || 0) > 1500)) { NET.wakeAt = Date.now(); freshSeen(); netConnect(null); } else if (NET.joined) rejoined(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) { NET.hidAt = Date.now(); saveRJ(); } else wake(NET.hidAt && Date.now() - NET.hidAt > 6000); });
+window.addEventListener('pageshow', (e) => wake(e.persisted)); window.addEventListener('online', () => wake(true)); window.addEventListener('pagehide', () => { if (NET.want && NET.code && NET.slot >= 0 && !NET.rj) { saveRJ(); netSend({ t: 'bye', tmp: 1 }); } });
+function netClose() { NET.want = false; clearInterval(NET.hb); clearInterval(NET.helloT); clearInterval(NET.lobT); try { if (NET.ws) { NET.ws.onclose = null; NET.ws.close(); } } catch (e) {} NET.ws = null; NET.joined = false; NET.code = null; NET.ros = []; NET.isHost = false; NET.started = false; NET.inbox = []; NET.sid = 0; NET.he = 0; NET.hostId = ''; NET.away = []; NET.seen = {}; NET.slot = -1; NET.rj = null; NET.cb = null; }
 const ci = (v, n) => clamp(v | 0, 0, n - 1);
-function hello() { netSend({ t: 'hello', ac: S.ac[0], pl: S.pl[0] }); }
-function sendLobby() { netSend({ t: 'lobby', ros: NET.ros, map: S.map, act: S.act, real: S.real, st: NET.started }); }
-function sendStart() { netSend({ t: 'start', sid: NET.sid, ros: NET.ros, map: G.map, act: G.act, real: G.real, rt: G.raceT, w: worldMsg() }); }
+function hello() { netSend({ t: 'hello', ac: S.ac[0], pl: S.pl[0], rj: NET.rj ? 1 : 0, wh: NET.rj && NET.rj.wasHost ? 1 : 0 }); }
+function sendLobby() { const g = NET.started; netSend({ t: 'lobby', he: NET.he, ros: NET.ros, aw: NET.away, map: g ? G.map : S.map, act: g ? G.act : S.act, real: g ? G.real : S.real, st: g }); }
+function sendStart() { const rg = [0, 0, 0, 0], rs = [0, 0, 0, 0], fn = [0, 0, 0, 0]; for (const p of G.P) { rg[p.slot] = p.ring; rs[p.slot] = p.ringSet; fn[p.slot] = p.fin; } netSend({ t: 'start', he: NET.he, sid: NET.sid, ros: NET.ros, aw: NET.away, map: G.map, act: G.act, real: G.real, rt: G.raceT, w: worldMsg(), rg, rs, fn }); }
 function worldMsg() { return { m: G.mis.map((m) => m ? [m.id, m.sp, m.d, m.by] : null), dn: G.done, sc: G.score, g: G.goal }; }
 function worldDirty() { NET.dirty = true; }
 function makeRoom() {
-  netClose(); G.online = true; G.mode = 'online'; NET.isHost = true; NET.code = genCode(); NET.slot = 0; NET.ros = [{ id: NET.id, slot: 0, ac: S.ac[0], pl: S.pl[0] }]; openLobby(''); netConnect(sendLobby); clearInterval(NET.lobT); NET.lobT = setInterval(() => { if (NET.isHost && NET.joined && !NET.started) sendLobby(); }, 2500);
+  netClose(); G.online = true; G.mode = 'online'; NET.isHost = true; NET.he = 1; NET.hostId = NET.id; NET.code = genCode(); NET.slot = 0; NET.ros = [{ id: NET.id, slot: 0, ac: S.ac[0], pl: S.pl[0] }]; openLobby(''); netConnect(sendLobby); saveRJ();
 }
 function joinRoom(code) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); if (code.length !== 4) { $('joinErr').textContent = 'ใส่รหัสให้ครบ 4 ตัวนะ'; return; }
-  netClose(); G.online = true; G.mode = 'online'; NET.isHost = false; NET.code = code; NET.slot = -1; NET.ros = []; openLobby('กำลังเข้าห้อง...'); let n = 0; netConnect(hello); clearInterval(NET.helloT); NET.helloT = setInterval(() => { if (NET.slot >= 0) { clearInterval(NET.helloT); return; } n++; if (NET.joined) hello(); if (n === 5) $('lbMsg').textContent = 'ยังไม่เจอห้องนี้ ลองเช็กรหัสอีกครั้งนะ'; }, 1500);
+  netClose(); const o = loadRJ(); if (o && o.code === code && !NET.dup) NET.id = o.clientId; G.online = true; G.mode = 'online'; NET.isHost = false; NET.code = code; openLobby('กำลังเข้าห้อง...'); let n = 0; netConnect(hello); NET.helloT = setInterval(() => { if (NET.slot >= 0) { clearInterval(NET.helloT); return; } n++; if (NET.joined) hello(); if (n === 5) $('lbMsg').textContent = 'ยังไม่เจอห้องนี้ ลองเช็กรหัสอีกครั้งนะ'; }, 1500);
+}
+// ---- rejoin: the last room is remembered on this device for 2 hours ----
+const RJK = 'heli2p_rejoin_v1', RJ_MS = 2 * 3600e3;
+function loadRJ() { try { const o = JSON.parse(localStorage.getItem(RJK) || 'null'), age = o ? Date.now() - Number(o.savedAt) : -1; if (o && /^[A-Z0-9]{4}$/.test(o.code) && typeof o.clientId === 'string' && /^\w{3,24}$/.test(o.clientId) && age > -60000 && age < RJ_MS) return o; if (o) localStorage.removeItem(RJK); } catch (e) {} return null; }
+function putRJ(o) { try { localStorage.setItem(RJK, JSON.stringify(o)); } catch (e) {} }
+function saveRJ() { if (!NET.want || !NET.code || NET.slot < 0 || NET.rj) return; putRJ({ code: NET.code, clientId: NET.id, ac: S.ac[0], pl: S.pl[0], wasHost: NET.isHost, savedAt: Date.now(), auto: true }); }
+function clearRJ() { if (NET.dup) return; try { localStorage.removeItem(RJK); } catch (e) {} }
+function renderRJ(msg) { const o = NET.dup ? null : loadRJ(); $('rjRow').classList.toggle('hidden', !o); if (o) $('rjBtn').textContent = '🔄 กลับเข้าห้องเดิม ' + o.code; if (msg != null) $('rjMsg').textContent = msg; $('rjMsg').classList.toggle('hidden', !$('rjMsg').textContent); }
+function startRejoin() {
+  const o = loadRJ(); if (!o) { renderRJ(''); return; } netClose(); NET.offline = false; NET.id = o.clientId; S.ac[0] = ci(o.ac, 18); S.pl[0] = ci(o.pl, 18); G.online = true; G.mode = 'online'; NET.code = o.code; NET.rj = { code: o.code, wasHost: !!o.wasHost, t0: Date.now(), at: 0, ext: 0, peers: {} }; if (BC) BC.postMessage({ q: 'claim', id: NET.id, tab: TAB });
+  $('rjMsg').textContent = ''; $('rjCode').textContent = o.code; show('rjOv'); netConnect(() => { if (NET.rj) NET.rj.at = Date.now(); hello(); });
+  NET.helloT = setInterval(() => { const r = NET.rj; if (!r) { clearInterval(NET.helloT); return; } const n = Date.now(); if (NET.joined) { if (!r.at) r.at = n; hello(); } if (r.at && n - r.at > 5000 + r.ext) { const c = Object.keys(r.peers).map((id) => ({ id, wh: r.peers[id] })); if (c.length) { c.push({ id: NET.id, wh: r.wasHost ? 1 : 0 }); c.sort((a, b) => b.wh - a.wh || (a.id < b.id ? -1 : 1)); if (c[0].id === NET.id) { reopenRoom(); return; } if (!r.ext) { r.ext = 5000; return; } } endRejoin('ห้อง ' + r.code + ' ปิดไปแล้ว'); } else if (!r.at && n - r.t0 > 12000) { endRejoin('📶 ยังต่ออินเทอร์เน็ตไม่ได้ ลองกดกลับเข้าห้องอีกครั้งนะ'); NET.offline = true; } }, 700);
+}
+// everybody dropped at once: the returning players agree on one of them to reopen the same room
+function reopenRoom() { clearInterval(NET.helloT); NET.rj = null; NET.isHost = true; NET.he = 1; NET.hostId = NET.id; NET.slot = 0; NET.ros = [{ id: NET.id, slot: 0, ac: S.ac[0], pl: S.pl[0] }]; openLobby(''); saveRJ(); sendLobby(); }
+function endRejoin(msg) { goMenu(true); renderRJ(msg); }
+function cancelRejoin() { const o = loadRJ(); if (o) { o.auto = false; putRJ(o); } endRejoin(''); }
+// two tabs on one device must not share a seat: a visible tab keeps it, a sleeping one hands it over
+const TAB = Math.random().toString(36).slice(2), BC = 'BroadcastChannel' in window ? new BroadcastChannel('heli2p') : null; let bcBusy = false;
+if (BC) BC.onmessage = (e) => { const d = e.data || {}; if (d.q === 'who' && NET.want && NET.code && NET.id === d.id && !document.hidden) BC.postMessage({ q: 'here', to: d.tab }); if (d.q === 'here' && d.to === TAB) bcBusy = true; if (d.q === 'claim' && d.tab !== TAB && NET.want && NET.id === d.id) { NET.slot = -1; goMenu(true); } };
+function bootRejoin(urlCode) { const o = loadRJ(); if (!o) return; if (urlCode && urlCode !== o.code) { renderRJ(''); return; } if (o.auto === false && !urlCode) { renderRJ(''); return; } $('rjCode').textContent = o.code; show('rjOv'); if (BC) BC.postMessage({ q: 'who', id: o.clientId, tab: TAB }); setTimeout(() => { if (NET.want || G.state !== 'menu' || $('rjOv').classList.contains('hidden')) return; if (bcBusy) { NET.dup = true; show(urlCode ? 'joinOv' : null); return; } startRejoin(); }, 250); }
+// ---- who is still here: drop silent players (their seat is kept), replace a silent host ----
+setInterval(() => {
+  if (!NET.want || !NET.code || NET.rj) return; const n = Date.now(); saveRJ(); if (n - NET.tickAt > 6000) freshSeen(); NET.tickAt = n; if (!NET.joined || NET.slot < 0) return;
+  if (NET.isHost) { for (const r of NET.ros.slice()) if (r.id !== NET.id && n - (NET.seen[r.id] || 0) > 10000) dropPlayer(r.id, true); sendLobby(); if (document.hidden && NET.dirty && NET.started && G.act === 1) { NET.dirty = false; netSend({ t: 'w', he: NET.he, sid: NET.sid, w: worldMsg() }); } }
+  else { netSend({ t: 'hi' }); if (NET.hostId && n - (NET.seen[NET.hostId] || 0) > 8000) dropPlayer(NET.hostId, true); }
+}, 2000);
+function tell(m, c) { const p = locals()[0]; if (p && G.state === 'play') say(p, m, 2.4, c); }
+function dropPlayer(id, keep) {
+  const r = NET.ros.find((q) => q.id === id); NET.away = NET.away.filter((q) => q.id !== id); if (r) { if (keep) { const p = G.P.find((q) => !q.local && q.slot === r.slot); NET.away.push({ id, slot: r.slot, ac: r.ac, pl: r.pl, sc: G.score[r.slot] | 0, rg: p ? p.ring : 0, rs: p ? p.ringSet : 0, fn: p ? p.fin : 0 }); NET.away = NET.away.slice(-8); tell('📴 P' + (r.slot + 1) + ' หลุดไป เก็บที่ไว้ให้แล้ว'); } NET.ros = NET.ros.filter((q) => q.id !== id); }
+  for (const x of G.mis) if (x && x.by >= 0 && !NET.ros.some((q) => q.slot === x.by)) x.by = -1;
+  if (id === NET.hostId && !NET.isHost && NET.slot >= 0 && NET.ros.length) { const n = Date.now(), c = NET.ros.filter((q) => q.id === NET.id || n - (NET.seen[q.id] || 0) < 7000).sort((a, b) => a.slot - b.slot)[0]; if (c && c.id === NET.id) { NET.isHost = true; NET.he++; NET.hostId = NET.id; tell('👑 คุณเป็นเจ้าของห้องแล้ว'); if (G.state === 'play') for (let i = 0; i < 2; i++) if (G.act === 1 && !G.mis[i] && G.done < G.goal && (i === 0 || NET.ros.length > 1)) newMission(i); } else if (c) { NET.hostId = c.id; NET.seen[c.id] = n; } }
+  if (G.state === 'play') syncRoster(); else if (G.state === 'lobby') renderLobby(); if (NET.isHost) sendLobby();
 }
 function setRos(r) { NET.ros = (r || []).slice(0, 4).map((q) => ({ id: String(q.id), slot: ci(q.slot, 4), ac: ci(q.ac, 18), pl: ci(q.pl, 18) })); const me = NET.ros.find((q) => q.id === NET.id); NET.slot = me ? me.slot : -1; }
 function onMsg(m, at) {
-  if (!m || m.from === NET.id || !NET.code) return; const t = m.t;
+  if (!m || m.from === NET.id || !NET.code) return; const t = m.t; NET.seen[m.from] = Date.now();
+  if (t === 'lobby' || t === 'start' || t === 'w') { // only one host counts: the newest one (higher he), so a host that slept steps down quietly
+    const he = m.he | 0, older = he < NET.he || (he === NET.he && NET.hostId && NET.hostId !== m.from && NET.hostId < m.from); if (older) { if (NET.isHost && Date.now() - (NET.fixA || 0) > 700) { NET.fixA = Date.now(); sendLobby(); } return; }
+    if (NET.isHost) { NET.isHost = false; NET.dirty = false; } NET.he = he; NET.hostId = m.from; if (Array.isArray(m.aw)) NET.away = m.aw.slice(-8).map((a) => ({ id: String(a.id), slot: ci(a.slot, 4), ac: ci(a.ac, 18), pl: ci(a.pl, 18), sc: a.sc | 0, rg: a.rg | 0, rs: a.rs | 0, fn: Number(a.fn) || 0 }));
+  }
+  if (NET.rj && t === 'hello' && m.rj) { NET.rj.peers[m.from] = m.wh ? 1 : 0; return; }
   if (t === 's') { const p = G.P.find((q) => !q.local && q.slot === m.s); if (p && Array.isArray(m.a) && m.a.length >= 11 && m.a.every(Number.isFinite)) rxState(p, m, at); return; }
   if (NET.isHost) {
-    if (t === 'hello' || t === 'pk') { let r = NET.ros.find((q) => q.id === m.from); if (!r) { if (t === 'pk') return; if (NET.ros.length >= 4) { netSend({ t: 'full', to: m.from }); return; } let s = 0; while (NET.ros.some((q) => q.slot === s)) s++; r = { id: m.from, slot: s, ac: 0, pl: 0 }; NET.ros.push(r); sfx.chime(); } r.ac = ci(m.ac, 18); r.pl = ci(m.pl, 18); renderLobby(); sendLobby(); if (NET.started) { syncRoster(); sendStart(); } return; }
+    if (t === 'hello' || t === 'pk') {
+      let r = NET.ros.find((q) => q.id === m.from), back = null; if (!r) { if (t === 'pk') return; if (NET.ros.length >= 4) { netSend({ t: 'full', to: m.from }); return; } const used = (s) => NET.ros.some((q) => q.slot === s), held = (s) => NET.away.some((q) => q.slot === s); back = NET.away.find((q) => q.id === m.from) || null; let s = back && !used(back.slot) ? back.slot : [0, 1, 2, 3].find((k) => !used(k) && !held(k)); if (s == null) s = [0, 1, 2, 3].find((k) => !used(k)); NET.away = NET.away.filter((q) => q.id !== m.from && q.slot !== s); r = { id: m.from, slot: s, ac: 0, pl: 0 }; NET.ros.push(r); G.score[s] = back ? back.sc : 0; sfx.chime(); }
+      r.ac = ci(m.ac, 18); r.pl = ci(m.pl, 18); if (G.state === 'lobby') renderLobby(); sendLobby(); if (NET.started) { syncRoster(); if (back) { const p = G.P.find((q) => q.slot === r.slot); if (p) { p.ring = back.rg; p.ringSet = back.rs; p.fin = back.fn; } } if (back || (m.rj && t === 'hello' && Date.now() - (r.toldA || 0) > 9000)) { r.toldA = Date.now(); tell('🔄 P' + (r.slot + 1) + ' กลับมาแล้ว!', 'ok'); } sendStart(); } return; }
     if (t === 'pick') { const q = G.mis.find((x) => x && x.id === m.id); if (q && q.by < 0) q.by = ci(m.s, 4); worldDirty(); return; }
     if (t === 'dlv') { const q = G.mis.find((x) => x && x.id === m.id); if (q && q.by === m.s) deliver(ci(m.s, 4), m.id); return; }
   } else {
-    if (t === 'lobby') { setRos(m.ros); S.map = ci(m.map, MAPS.length); S.act = ci(m.act, 3); G.real = !!m.real; $('lbMsg').textContent = NET.slot < 0 ? 'กำลังเข้าห้อง...' : ''; if (G.state === 'lobby') { renderLobby(); preview(); } else if (G.state === 'play') { if (!m.st) { backToLobby(); } else syncRoster(); } if (NET.slot < 0) hello(); return; }
-    if (t === 'start') { setRos(m.ros); if (NET.slot < 0) return; if (G.state === 'play' && NET.sid === m.sid) { syncRoster(); return; } NET.sid = m.sid; NET.started = true; S.map = ci(m.map, MAPS.length); S.act = ci(m.act, 3); G.real = !!m.real; startGame('online'); G.raceT = Number(m.rt) || 0; applyWorld(m.w); return; }
+    if (t === 'lobby') { setRos(m.ros); S.map = ci(m.map, MAPS.length); S.act = ci(m.act, 3); if (G.state !== 'play') G.real = !!m.real; $('lbMsg').textContent = NET.slot < 0 ? 'กำลังเข้าห้อง...' : ''; if (NET.rj && NET.slot >= 0 && !m.st) { NET.rj = null; openLobby(''); saveRJ(); } else if (G.state !== 'play' && NET.slot >= 0 && m.st && Date.now() - (NET.askA || 0) > 1500) { NET.askA = Date.now(); hello(); } if (G.state === 'lobby') { renderLobby(); preview(); } else if (G.state === 'play') { if (!m.st) { backToLobby(); } else syncRoster(); } if (NET.slot < 0) hello(); return; }
+    if (t === 'start') { setRos(m.ros); if (NET.slot < 0) return; if (G.state === 'play' && NET.sid === m.sid) { syncRoster(); return; } NET.sid = m.sid; NET.started = true; S.map = ci(m.map, MAPS.length); S.act = ci(m.act, 3); G.real = !!m.real; NET.rj = null; startGame('online'); G.raceT = Number(m.rt) || 0; applyWorld(m.w); if (m.w && Array.isArray(m.w.sc)) G.score = [0, 1, 2, 3].map((i) => m.w.sc[i] | 0); { const p = locals()[0], k = NET.slot; if (p && Array.isArray(m.rg)) { p.ring = clamp(m.rg[k] | 0, 0, 999); p.ringSet = (m.rs && m.rs[k]) & 1023; p.fin = Number(m.fn && m.fn[k]) || 0; } } saveRJ(); return; }
     if (t === 'w' && G.state === 'play') { if (m.sid !== NET.sid) return; applyWorld(m.w); return; }
-    if (t === 'full' && m.to === NET.id) { clearInterval(NET.helloT); $('lbMsg').textContent = 'ห้องเต็มแล้ว (4 คน)'; return; }
+    if (t === 'full' && m.to === NET.id) { if (NET.rj) { endRejoin('ห้อง ' + NET.code + ' เต็มแล้ว (4 คน)'); return; } clearInterval(NET.helloT); $('lbMsg').textContent = 'ห้องเต็มแล้ว (4 คน)'; return; }
   }
-  if (t === 'bye') { const was = NET.ros.slice().sort((a, b) => a.slot - b.slot)[0]; NET.ros = NET.ros.filter((q) => q.id !== m.from); for (const x of G.mis) if (x && !NET.ros.some((q) => q.slot === x.by)) x.by = -1; if (was && was.id === m.from && !NET.isHost && NET.ros.length) { const nx = NET.ros.slice().sort((a, b) => a.slot - b.slot)[0]; if (nx.id === NET.id) { NET.isHost = true; if (G.state === 'play') { if (locals()[0]) say(locals()[0], '👑 คุณเป็นเจ้าของห้องแล้ว', 2); for (let i = 0; i < 2; i++) if (G.act === 1 && !G.mis[i] && G.done < G.goal) newMission(i); } sendLobby(); } } if (G.state === 'play') syncRoster(); else renderLobby(); }
+  if (t === 'bye') dropPlayer(m.from, !!m.tmp);
 }
 function applyWorld(w) { if (!w || G.act !== 1) { return; } if (!Array.isArray(w.m)) return; for (let i = 0; i < 2; i++) { const a = w.m[i], o = G.mis[i]; if (!a) { if (o && o.sent) { G.mis[i] = null; } else if (o && !(o.opt && G.t - o.opt < 2)) G.mis[i] = null; continue; } if (o && o.id === a[0]) { if (a[3] < 0 && o.by === NET.slot && o.opt && G.t - o.opt < 2) continue; if (a[3] === NET.slot && o.sent && G.t - (o.reT || 0) > 1.5) { o.reT = G.t; netSend({ t: 'dlv', s: NET.slot, id: o.id }); } o.by = a[3] | 0; } else G.mis[i] = { id: a[0], sp: ci(a[1], W.spots.length), d: ci(a[2], W.pads.length), by: a[3] | 0 }; } G.done = w.dn | 0; G.goal = w.g | 0; if (Array.isArray(w.sc)) G.score = w.sc.slice(0, 4).map((v) => v | 0); }
 // ---- state snapshots: 15 Hz, only my own craft; my craft is never moved by the network ----
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
-function sendState(p) { netSend({ t: 's', s: p.slot, ts: Math.round(performance.now()), a: [r2(p.x), r2(p.y), r2(p.z), r2(p.vx), r2(p.vy), r2(p.vz), r3(p.yaw), r3(p.pitch), r3(p.roll), r2(p.rpm), r2(p.thr)], g: p.gnd ? 1 : 0, r: p.ring, f: r2(p.fin), d: p.dead > 0 ? 1 : 0, sc: G.score[p.slot] }); }
-function rxState(p, m, at) { const s = { t: Number(m.ts) || 0, a: m.a, g: m.g, d: m.d }, off = at - s.t; if (p.off == null || off < p.off || Math.abs(off - p.off) > 3000) p.off = off; else p.off += (off - p.off) * 0.004; const L = p.snaps[p.snaps.length - 1]; if (L && s.t <= L.t) { if (L.t - s.t > 5000) p.snaps.length = 0; else return; } p.snaps.push(s); if (p.snaps.length > 24) p.snaps.shift(); p.ring = clamp(m.r | 0, 0, 999); p.fin = Number(m.f) || 0; if (G.act !== 1) G.score[p.slot] = m.sc | 0; }
+function sendState(p) { netSend({ t: 's', s: p.slot, ts: Math.round(performance.now()), a: [r2(p.x), r2(p.y), r2(p.z), r2(p.vx), r2(p.vy), r2(p.vz), r3(p.yaw), r3(p.pitch), r3(p.roll), r2(p.rpm), r2(p.thr)], g: p.gnd ? 1 : 0, r: p.ring, f: r2(p.fin), d: p.dead > 0 ? 1 : 0, sc: G.score[p.slot], rs: p.ringSet, n: TAB }); }
+function rxState(p, m, at) { if (p.nonce !== m.n) { p.nonce = m.n; p.snaps.length = 0; p.off = null; p.seen = false; } p.ringSet = m.rs & 1023; const s = { t: Number(m.ts) || 0, a: m.a, g: m.g, d: m.d }, off = at - s.t; if (p.off == null || off < p.off || Math.abs(off - p.off) > 3000) p.off = off; else p.off += (off - p.off) * 0.004; const L = p.snaps[p.snaps.length - 1]; if (L && s.t <= L.t) { if (L.t - s.t > 5000) p.snaps.length = 0; else return; } p.snaps.push(s); if (p.snaps.length > 24) p.snaps.shift(); p.ring = clamp(m.r | 0, 0, 999); p.fin = Number(m.f) || 0; if (G.act !== 1) G.score[p.slot] = m.sc | 0; }
 function remoteStep(p, dt) {
   const Q = p.snaps; if (!Q.length) return; const rt = performance.now() - p.off - 120; let i = Q.length - 1; while (i > 0 && Q[i].t > rt) i--; const a = Q[i], b = Q[i + 1]; let x, y, z, yaw, pi, ro;
   if (b && rt >= a.t) { const D = (b.t - a.t) / 1000, u = clamp((rt - a.t) / (b.t - a.t), 0, 1), A = a.a, B = b.a, h = (k) => { const u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * A[k] + (u3 - 2 * u2 + u) * D * A[k + 3] + (-2 * u3 + 3 * u2) * B[k] + (u3 - u2) * D * B[k + 3]; }; if (D > 1.2) { x = lerp(A[0], B[0], u); y = lerp(A[1], B[1], u); z = lerp(A[2], B[2], u); } else { x = h(0); y = h(1); z = h(2); } yaw = A[6] + wrapA(B[6] - A[6]) * u; pi = lerp(A[7], B[7], u); ro = lerp(A[8], B[8], u); p.rpm = lerp(A[9], B[9], u); p.thr = B[10]; p.vx = lerp(A[3], B[3], u); p.vy = lerp(A[4], B[4], u); p.vz = lerp(A[5], B[5], u); }
@@ -1153,15 +1202,16 @@ function remoteStep(p, dt) {
   const far = Math.hypot(x - p.x, y - p.y, z - p.z) > 70, k = far || !p.seen ? 1 : 1 - Math.exp(-dt * 24); p.seen = true; p.x = lerp(p.x, x, k); p.y = lerp(p.y, y, k); p.z = lerp(p.z, z, k); p.yaw = wrapA(p.yaw + wrapA(yaw - p.yaw) * k); p.pitch = lerp(p.pitch, pi, k); p.roll = lerp(p.roll, ro, k); p.spd = Math.hypot(p.vx, p.vz); p.gnd = !!Q[Q.length - 1].g; p.dead = Q[Q.length - 1].d ? 1 : 0; p.col = 0.5;
 }
 function drain() { const q = NET.inbox; if (!q.length) return; NET.inbox = []; for (const [at, m] of q) onMsg(m, at); }
-function netTick(dt) { drain(); if (!G.online || !NET.joined || G.state !== 'play') return; NET.sendA += dt; if (NET.sendA >= 1 / 15) { NET.sendA = Math.min(NET.sendA - 1 / 15, 1 / 15); const p = locals()[0]; if (p) sendState(p); } if (NET.isHost) { NET.worldA += dt; if (NET.dirty || NET.worldA > 0.6) { NET.worldA = 0; NET.dirty = false; if (G.act === 1) netSend({ t: 'w', sid: NET.sid, w: worldMsg() }); } } }
+function netTick(dt) { drain(); if (!G.online || !NET.joined || G.state !== 'play') return; NET.sendA += dt; if (NET.sendA >= 1 / 15) { NET.sendA = Math.min(NET.sendA - 1 / 15, 1 / 15); const p = locals()[0]; if (p) sendState(p); } if (NET.isHost) { NET.worldA += dt; if (NET.dirty || NET.worldA > 0.6) { NET.worldA = 0; NET.dirty = false; if (G.act === 1) netSend({ t: 'w', he: NET.he, sid: NET.sid, w: worldMsg() }); } } }
 function syncRoster() { // add/remove remote craft without touching the local one
+  { const me = locals()[0]; if (me && NET.slot >= 0 && me.slot !== NET.slot) { const o = G.P.find((q) => !q.local && q.slot === NET.slot); if (o) { freeCraft(o); G.P.splice(G.P.indexOf(o), 1); } G.score[NET.slot] = G.score[me.slot]; me.slot = NET.slot; } }
   for (const p of G.P.slice()) { const r = NET.ros.find((q) => q.slot === p.slot); if (!r || (!p.local && (r.ac !== p.ac || r.pl !== p.pl))) { if (p.local) continue; freeCraft(p); G.P.splice(G.P.indexOf(p), 1); } }
   for (const r of NET.ros) if (!G.P.some((p) => p.slot === r.slot)) { const p = newCraft(r.slot, r.ac, r.pl, r.id === NET.id); spawn(p, true); G.P.push(p); }
 }
 
 // ======================= MENU UI =======================
 let who = 0, tab = 'ac'; const TH = { ac: [], pl: [] };
-function show(id) { for (const o of ['joinOv', 'lobby', 'pauseOv', 'endOv']) $(o).classList.toggle('hidden', o !== id); }
+function show(id) { for (const o of ['rjOv', 'joinOv', 'lobby', 'pauseOv', 'endOv']) $(o).classList.toggle('hidden', o !== id); }
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 function renderMenu() {
   document.querySelectorAll('#who button').forEach((b) => b.classList.toggle('on', +b.dataset.w === who)); document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab)); $('who').style.display = tab === 'ac' || tab === 'pl' ? '' : 'none';
@@ -1205,7 +1255,8 @@ $('b2p').onclick = () => { audioInit(); sfx.click(); startGame('2p'); }; $('b1p'
 $('joinBack').onclick = () => show(null); $('joinGo').onclick = () => { audioInit(); $('codeIn').blur(); joinRoom($('codeIn').value); }; $('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('joinGo').click(); });
 $('lbGo').onclick = () => { audioInit(); sfx.click(); hostStart(); }; $('lbLeave').onclick = goMenu;
 function hostStart() { NET.started = true; NET.sid = Date.now(); G.real = S.real; startGame('online'); sendStart(); setTimeout(() => { if (NET.started) sendStart(); }, 700); }
-function renderPause() { $('pReal').textContent = G.real ? '🎓 โหมดสมจริง → เปลี่ยนเป็นช่วยบิน' : '🛟 โหมดช่วยบิน → เปลี่ยนเป็นสมจริง'; $('pInfo').textContent = MAPS[G.map].em + ' ' + MAPS[G.map].n + ' · ' + ACTS[G.act].n + (G.online ? ' · รหัสห้อง ' + NET.code : ''); }
+$('rjCancel').onclick = () => { audioInit(); cancelRejoin(); }; $('rjBtn').onclick = () => { audioInit(); sfx.click(); startRejoin(); }; $('rjClear').onclick = () => { sfx.click(); clearRJ(); renderRJ(''); };
+function renderPause() { $('pMenu').textContent = G.online ? '🚪 ออกจากห้อง' : '🏠 เปลี่ยนเครื่อง / แมพ / นักบิน'; $('pReal').textContent = G.real ? '🎓 โหมดสมจริง → เปลี่ยนเป็นช่วยบิน' : '🛟 โหมดช่วยบิน → เปลี่ยนเป็นสมจริง'; $('pInfo').textContent = MAPS[G.map].em + ' ' + MAPS[G.map].n + ' · ' + ACTS[G.act].n + (G.online ? ' · รหัสห้อง ' + NET.code : ''); }
 $('pGo').onclick = () => { G.paused = false; show(null); audioInit(); }; $('pReal').onclick = () => { G.real = !G.real; S.real = G.real; saveS(); sfx.click(); renderPause(); }; $('pHome').onclick = () => { for (const p of locals()) { p.lastPad = null; spawn(p, true); } G.paused = false; show(null); }; $('pMenu').onclick = goMenu; $('eMenu').onclick = goMenu;
 $('eAgain').onclick = () => { if (G.online) { if (NET.isHost) hostStart(); else { show(null); } } else startGame(G.mode); }; $('eFly').onclick = () => { G.act = 0; G.over = false; G.mis = []; show(null); };
 function showEnd() { if (G.state !== 'play') return; clearInput(); const all = G.P.concat(G.ai && G.act === 2 ? [G.ai] : []), R = $('eR'); R.innerHTML = ''; const best = G.act === 2 ? all.slice().sort((a, b) => (a.fin || 1e9) - (b.fin || 1e9) || b.ring - a.ring) : all.slice().sort((a, b) => G.score[b.slot] - G.score[a.slot]); $('eT').textContent = G.act === 2 ? '🏁 ' + (best[0].isAI ? 'AI' : 'P' + (best[0].slot + 1)) + ' ชนะ!' : '🎉 ภารกิจกู้ภัยสำเร็จ!'; $('eM').textContent = G.act === 2 ? 'บินลอดห่วงครบ 10 วง' : 'ช่วยกันครบ ' + G.goal + ' ภารกิจ เก่งมาก!'; best.forEach((p, i) => { const d = document.createElement('div'); d.style.borderColor = SLOTCSS[p.slot]; d.textContent = ['🥇', '🥈', '🥉', '4.'][i] + ' ' + (p.isAI ? '🤖 AI' : 'P' + (p.slot + 1)) + ' ' + PIL[p.pl].n + ' · ' + (G.act === 2 ? (p.fin ? fmtT(p.fin) : p.ring + '/10 ห่วง') : '⭐ ' + G.score[p.slot]); R.appendChild(d); }); $('eAgain').textContent = G.online && !NET.isHost ? '⏳ รอเจ้าของห้องเริ่มใหม่' : '🔁 เล่นอีกครั้ง'; sfx.win(); show('endOv'); }
@@ -1218,7 +1269,8 @@ function startGame(mode) {
   for (const p of G.P) spawn(p, true); initAct(); $('menu').classList.add('hidden'); show(null); document.body.classList.add('play'); document.body.classList.toggle('split', isSplit()); document.body.classList.toggle('online', G.online); for (const P of PANES) P.c = {}; G.raceT = 0; resize();
   for (const p of locals()) say(p, p.A.k === 'h' ? 'กด ⬆ ขึ้น ค้างไว้ เพื่อติดเครื่องและบินขึ้น' : 'กด ⬆ ขึ้น ค้างไว้ เพื่อเร่งวิ่งบนรันเวย์แล้วบินขึ้น', 4.5);
 }
-function goMenu() { if (NET.code) netSend({ t: 'bye' }); netClose(); clearCraft(); for (const v of MG) if (v) v.g.visible = false; G.state = 'menu'; G.online = false; G.paused = false; G.mode = '2p'; document.body.classList.remove('play', 'split', 'online'); $('menu').classList.remove('hidden'); show(null); clearInput(); renderMenu(); preview(); }
+// keep === true only when the rejoin itself gives up; every menu/leave button forgets the room
+function goMenu(keep) { if (keep !== true) clearRJ(); if (NET.code && NET.slot >= 0) netSend({ t: 'bye' }); netClose(); clearCraft(); for (const v of MG) if (v) v.g.visible = false; G.state = 'menu'; G.online = false; G.paused = false; G.mode = '2p'; document.body.classList.remove('play', 'split', 'online'); $('menu').classList.remove('hidden'); show(null); clearInput(); renderMenu(); renderRJ(''); preview(); }
 function backToLobby() { clearCraft(); NET.started = false; openLobby(''); }
 
 // ======================= CAMERAS / RENDER =======================
@@ -1260,7 +1312,7 @@ function frame(now) {
   hudT += dt; if (hudT > 0.045) { hudT = 0; L.forEach((p, i) => { if (PANES[i]) hud(PANES[i], p); }); } render(dt); engineAudio(dt);
 }
 G.map = S.map; loadMap(S.map); resize(); renderMenu(); preview();
-{ const q = new URLSearchParams(location.search), r = (q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); if (r.length === 4) { $('codeIn').value = r; show('joinOv'); } }
+{ const q = new URLSearchParams(location.search), r = (q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); if (r.length === 4) { $('codeIn').value = r; show('joinOv'); } bootRejoin(r.length === 4 ? r : ''); }
 requestAnimationFrame(frame);
 window.__heli = { BOUND, stepCraft, missionTick, ringTick, TH, G, S, NET, PANES, LOG, AIR, PIL, MAPS, cams, renderer, start: startGame, hostStart, makeRoom, joinRoom, goMenu, preview, get W() { return W; }, get thumbs() { return thI; }, spawn, st: () => G.P.map((p) => ({ slot: p.slot, ac: p.ac, pl: p.pl, x: p.x, y: p.y, z: p.z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, roll: p.roll, rpm: p.rpm, gnd: p.gnd, agl: p.agl, fuel: p.fuel, hp: p.hp, ring: p.ring, carry: G.mis.findIndex((m) => m && m.by === p.slot), warn: p.warn, msg: p.msgT > 0 ? p.msg : '', cock: p.cock, crashes: p.crashes || 0, dead: p.dead })) };
 </script>
